@@ -21,10 +21,23 @@ on:
       - 'go.work'
       - 'go.work.sum'
       - '.github/workflows/deploy.yml'
+  # Manual deploy: Actions → Digi Gold Deployment Pipeline → Run workflow. Pick the branch
+  # and the target. There is no staging branch, so this is how the staging server gets a
+  # new build. PRODUCTION can only be deployed from main.
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'Servers to update'
+        required: true
+        default: STAGING
+        type: choice
+        options:
+          - STAGING
+          - PRODUCTION
 
 # Deploy runs read the current version and publish a higher one, so they must not overlap.
 concurrency:
-  group: deploy-${{ github.ref }}
+  group: deploy-${{ inputs.target || (github.ref == 'refs/heads/main' && 'PRODUCTION') || 'STAGING' }}
   cancel-in-progress: false
 
 # Both targets upload to the same file server and key-value store (only the key prefix,
@@ -32,7 +45,9 @@ concurrency:
 # environment.
 jobs:
   deploy-staging:
-    if: github.ref == 'refs/heads/staging'
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/staging') ||
+      (github.event_name == 'workflow_dispatch' && inputs.target == 'STAGING')
     runs-on: ubuntu-latest
     environment: Staging
     steps:
@@ -62,7 +77,9 @@ jobs:
   # has none). For a separate approval step on production deploys, add the two secrets to a
   # "Production" environment with required reviewers and point this job at it.
   deploy-production:
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || inputs.target == 'PRODUCTION')
     runs-on: ubuntu-latest
     environment: Staging
     steps:
